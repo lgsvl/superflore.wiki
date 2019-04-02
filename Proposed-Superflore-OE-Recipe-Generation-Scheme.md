@@ -1,6 +1,6 @@
 # Proposed **Superflore** OE Recipe Generation Scheme
 
-Revision: 15  Published: 2019-04-01
+Revision: 16  Published: 2019-04-01
 
 ## General
 - It appears that the ros-intrastructure convention is to have the data for all of the releases (ROS calls them "distros")
@@ -198,8 +198,7 @@ inherit packagegroup
 
 PACKAGES = "${PN}"
 
-# Does not include packages found only in the <buildtool_depend> and <buildtool_export_depend> items, ie, ones for which only a
-# -native is built.
+# Does not include packages in ROS_SUPERFLORE_GENERATED_BUILDTOOLS (set in conf/${ROS_DISTRO}/generated-ros-distro.conf).
 RDEPENDS_${PN} = " \
     <LIST-OF-GENERATED-TARGET-RECIPES>
 "
@@ -234,6 +233,11 @@ ROS_SUPERFLORE_GENERATION_SKIP_LIST = " \
 # See generated-recipes-<ROS_DISTRO>/packagegroups/packagegroup-ros-world.bb for a list of the generated recipes.
 ROS_SUPERFLORE_GENERATED_RECIPES_FOR_COMPONENTS = " \
     <LIST-OF-COMPONENTS-WITH-GENERATED-RECIPES>
+"
+
+# Packages found in the <buildtool_depend> and <buildtool_export_depend> items, ie, ones for which a -native is built.
+ROS_SUPERFLORE_GENERATED_BUILDTOOLS = " \
+    <LIST-OF-NATIVE-PACKAGES>
 "
 ```
 
@@ -401,12 +405,16 @@ IMAGE_INSTALL_append_ros2 = " ros-core"
 - Support for test targets (use of `ROS_TEST_DEPENDS`).
 - Support for `nativesdk`.
 - Support for `<conflicts>`, `<replaces>`, `<group_depend>`, `<member_of_group>` items from `packages.xml`.
+- Support for `version_*` attributes from `packages.xml`.
 - Create value for `LAYERDEPENDS_ros-layer` from what's in `oe-opkg.yaml`.
 - Support reading from a locally generated `<ROS_DISTRO>-cache.yaml` so that recipes can be generated for the packages in a distro
   prior to a file for it being added to <http://repo.ros2.org/rosdistro_cache/>.
 - Better handling of formatting in `<description>` when generating `DESCRIPTION`.
-- Figure out how to use `DISTRO_FEATURES` and `PKGCONFIG` to conditionally generate dependencies on the packages that were skipped
-  by default in ROS_SUPERFLORE_GENERATION_SCHEME 1.
+- Figure out how to use `DISTRO_FEATURES` and `PKGCONFIG` to conditionally generate dependencies on the Connext and OpenSplice
+  packages that appear in the skip list.
+- Figure out how to build `clang-format` without bringing in all of `clang` so that `ament-clang-format` and
+  `ament-cmake-clang-format` can be dropped from the skip list.
+- Figure out how to build the other packages in the **crystal** skip list.
 - Add `--show-skip-list` and `--override-skip-list="<PACKAGES-TO-SKIP>"` options to `superflore-gen-oe-recipes`.
 - Enhance `catkin-pkg` and `rosdistro` to optionally return the list of `<depends>` values instead of merging them into others.
 
@@ -454,17 +462,28 @@ IMAGE_INSTALL_append_ros2 = " ros-core"
   and <https://github.com/lgsvl/meta-ros2-lgsvl>. Because these changes only work for the packages needed by Beanbird Bot, a PR to
   merge into the upstream <https://github.com/bmwcarit/meta-ros> will not be created.
 
-### Milestone 2: ROS Core on Raspberry Pi 3 (ROS 2 **crystal** and OE-core **thud**)
-- Fetch `bitbake.git` from the head of its `[1.40]` branch and `openembedded-core.git` from the HEAD of its `[thud-next]` branch
-  (this branch best matches the release date of Yocto 2.6.1: 2019-02-04). Add `BBLAYERS_FETCH_DIR = "${COREBASE}/.."` to
-  `conf/bblayers.conf` then use `bitbake-layers layerindex-fetch -b thud LAYERNAME` to fetch the other layers upon which
-  `meta-ros` and `meta-raspberrypi` depend.
-- Use `bitbake-layers show-overlayed` to find bbclassses and recipes for system packages in `meta-ros2` that are no longer needed
+### Milestone 2: ROS Core on `qemuarm` (ROS 2 **crystal** and OE-core **thud**)
+- Fetch `bitbake.git` from the head of its `[1.40]` branch and `openembedded-core.git` from the HEAD of its `[thud]` branch. Add
+  `BBLAYERS_FETCH_DIR = "${COREBASE}/.."` to `conf/bblayers.conf` then use `bitbake-layers layerindex-fetch -b thud LAYERNAME`
+  to fetch the other layers upon which `meta-ros` depends.
+- Use `bitbake-layers show-overlayed` to find bbclassses and recipes for system packages in `meta-ros` that are no longer needed
   because they are now provided by OE-Core **thud**.
 - Upgrade the recipes included in `meta-ros` for the system packages needed for `core-image-ros-roscore` to the versions found in
   Ubuntu 18.04 (exception: `console-bridge` is upgraded to the latest, v0.4.3).
 - Use **superflore** to generate recipes for **crystal** from <http://repo.ros2.org/rosdistro_cache/crystal-cache.yaml.gz>. Remove
-  `console_bridge` from and add `[gazebo_dev, gazebo_msgs, gazebo_plugins, gazebo_ros, gazebo_ros_pkgs]` to its skip list.
+  `console_bridge` from the skip list and add these packages to it:
+
+        ament-clang-format
+        ament-cmake-clang-format
+        gazebo_dev
+        gazebo_msgs
+        gazebo_plugins
+        gazebo_ros
+        gazebo_ros_pkgs
+        librealsense2
+        realsense_camera_msgs
+        realsense_ros2_camera
+
 - Create a new branch `[upstream/master]` in <https://github.com/lgsvl/meta-ros2> from `[master]` of
   <https://github.com/bmwcarit/meta-ros>.
 - Create new branch `[thud-superflore-crystal]` from `[upstream/master]` of <https://github.com/lgsvl/meta-ros2>. `git mv`
@@ -489,16 +508,17 @@ IMAGE_INSTALL_append_ros2 = " ros-core"
   still needed. Update any `<PV>`-specific files for the new version of ROS packages in **crystal**.
 - Migrate patches, etc. from `v1-recipes-{ros,ros2}` into the appropriate `.inc` file under `recipes-{ros,ros2}` for packages
   added to **crystal** since **bouncy**. Create other `.inc` files where necessary, especially for new build tools. Only do this
-  for packages needed for `core-image-ros-roscore` for a Raspberry Pi.
+  for packages needed for `core-image-ros-roscore`.
 - Create recipes for system packages that do not appear in <https://layers.openembedded.org/layerindex/branch/thud/recipes/>.
   Add them to the appropriate `recipes-*` tree.
+- Confirm that all of the builds of the `*-vendor` packages do the right thing.
 - Set `LAYERSERIES_COMPAT_ros-layer` to `thud` as it will be the only OE-Core release with which the **crystal** `meta-ros` will
   be tested.
-- Done when the Raspberry Pi 3 image boots and can perform basic ROS actions using ???.
+- Done when the `qemuarm` image boots and can perform basic ROS actions using ???.
 - Submit a PR to merge the `[thud-superflore-crystal]` branch into `[thud]` of <https://github.com/bmwcarit/meta-ros>.
 - Submit PR-s to add the dependencies found to be missing to the `package.xml` files of upstream ROS components.
 
-### Milestone 3: All packages on Raspberry Pi 3 (ROS 2 **crystal** and OE-core **thud**)
+### Milestone 3: All packages on `qemuarm` (ROS 2 **crystal** and OE-core **thud**)
 - For the remainder of the packages whose recipes are generated by **superflore**, create any necessary patches and add them
   and any other metadata to `<BPN>-<PV>.inc` under `recipes-{ros,ros2}`. Create other `.inc`-s where necessary. When everything
   has been migrated, `git rm -r v1-recipes-{ros,ros2}` and squash this commit into the `git mv` one from **Milestone 2** above.
@@ -513,11 +533,24 @@ IMAGE_INSTALL_append_ros2 = " ros-core"
   `pythonpath-insane.bbclass`.
 - Remove any licenses under `licenses` that are now supplied upstream.
 - Remove any scripts under `scripts` and `lib` that are no longer applicable.
-- Done when `core-image-ros-world` builds successfully for Raspberry Pi 3.
+- Done when `core-image-ros-world` builds successfully for `qemuarm`.
 - Submit a PR to merge `[thud-superflore-crystal]` branch into `[thud]` of <https://github.com/bmwcarit/meta-ros>.
 - Submit PR-s to add the dependencies found to be missing to the `package.xml` files of upstream ROS components.
 
+## Issues
+1. Should there be separate branches in `meta-ros` for each OE-Core release, or should `[master]` attempt to support them all
+   (perhaps with manual instructions XXX).
+
 ## Change Log
+
+### Revision 16
+- Generate an assignment of the packages found in the `<buildtool_depend>`and `<buildtool_export_depend>` items to a new variable
+  `ROS_SUPERFLORE_GENERATED_BUILDTOOLS` in `conf/<ROS_DISTRO>/generated-ros-distro.conf`. These packages do not appear in
+  `packagegroup-ros-world`.
+- Add more packages to the **crystal** skip list.
+- Add more tasks to ROS_SUPERFLORE_GENERATION_SCHEME 2.
+- Change milestones 2 and 3 to build for `qemuarm` instead of Raspberry Pi 3.
+- Add an **Issues** section.
 
 ### Revision 15
 - Drop the packages found only in the `<buildtool_depend>`and `<buildtool_export_depend>` items from those built by
