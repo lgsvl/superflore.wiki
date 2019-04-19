@@ -1,6 +1,6 @@
 # Proposed **Superflore** OE Recipe Generation Scheme
 
-Revision: 19  Published: 2019-04-15
+Revision: 20  Published: 2019-04-18
 
 ## General
 - It appears that the ros-intrastructure convention is to have the data for all of the releases (ROS calls them "distros")
@@ -42,13 +42,13 @@ files/rosdep/<ROS_DISTRO>/*.yaml
 ```
 
 - The generated recipes are placed in a separate directory tree so that it's there's no intermingling of generated and
-  manually created file. This also makes it unnecessary for **superflore** to explicitly track files that are renamed. It can
+  manually created files. This also makes it unnecessary for **superflore** to explicitly track files that are renamed. It can
   simply do `git rm -r generated-recipes-<ROS_DISTRO>` before starting generation and `git add generated-recipes-<ROS_DISTRO>`
   when done.
 - It doesn't appear to be possible to classify the ROS edition a component belongs to from `<ROS_DISTRO>-cache.yaml` => no
-  `generated-recipes-ros2`.
+  `generated-recipes-<ROS_DISTRO>-{ros,ros2}`.
 - `<COMPONENT>` = `<ROS_DISTRO>-cache.repositories.<COMPONENT>.replace('_','-')`
-- `<PV>` = `<ROS_DISTRO>-cache.repositories.<COMPONENT>.release.version`
+- `<PV>` = `<ROS_DISTRO>-cache.release_package_xmls.<BPN>.version`
 - `<BPN1>`,`<BPN2>`, ... = `<ROS_DISTRO>-cache.repositories.<COMPONENT>.release.packages[].replace('_','-')`
 - The `.inc` files are where additional metadata for and overrides to the settings in the generated recipe are placed.
   `*-<PV>*.inc` is where the metadata that will need to be checked for validity with each new `<PV>` is placed, eg, missing
@@ -70,13 +70,11 @@ files/rosdep/<ROS_DISTRO>/*.yaml
   `<COMPONENT>*_common.inc` so instructions referring to them don't have to be special cased, eg, the one above.)~~ Don't do
   anything special for this case, as components that only build one package in one distro can build multiple packages in a later
   distro. (Also, the `librealsense` component builds a single package named `librealsense2`.)
-- For a component that builds multiple packages, `<ROS_DISTRO>-cache.yaml` does not contain enough information to generate values
-  for `FILES_<BPN>` => the component source will have to be redundantly fetched for each of its packages.
-- Instead of having **superflore** try to determine if a COMPONENT is a native tool, explicitly indicate it in
-  `<COMPONENT>_common.inc` (by adding `BBCLASSEXTEND = "native"`). For the case where COMPONENT creates both packages that run on
-  the architecture of the the build machine and packages that run on the target architecture, this statement is placed in the
-  `<BPN>.inc`-s of the former.
-- Rename **superflore** entry point `superflore-gen-meta-pkgs` to `superflore-gen-oe-recipes`.
+- If a package appears in `<buildtool_depends>` or `<buildtool_export_depend>`, it is a package that is meant to run on the
+  that is doing the build, ie, a `-native` OE package. **superflore** generates a variable whose value is a list of these
+  packages. The generated recipes will check if `<BPN>-native` appears in this list, and if it does, set `BBCLASSEXTEND` to
+  `native`.
+- Rename the **superflore** entry point `superflore-gen-meta-pkgs` to `superflore-gen-oe-recipes`.
 - **superflore** implements the semantics of `rosdep --skip-keys "<PACKAGES-TO-SKIP>"`. The starting point for
   `<PACKAGES-TO-SKIP>` are those listed here are the value for the `--skip-keys` option:
   <https://github.com/ros2/ros2_documentation/blob/master/source/Installation/Linux-Development-Setup.rst#install-dependencies-using-rosdep>.
@@ -110,6 +108,7 @@ files/rosdep/<ROS_DISTRO>/*.yaml
 - ROS package names that are for the target can end with `_native`. This clashes with the OE convention where `-native` packages
   run on the build machine => **superflore** should have the `<PN>`-s of the recipes generated for these packages end with
   `-rosnative`. (This can't be done in `rosdep/base.yaml` because it's only for system packages.)
+- **superflore** must handle `<*depends>` attributes of the form `condition="$ROS_VERSION == <N>"`.
 
 ### `generated-recipes-<ROS_DISTRO>/<COMPONENT>/<BPN>_<PV>.bb`
 - Use <https://www.openembedded.org/wiki/Styleguide#Ordering_and_grouping> as guidance for the ordering.
@@ -207,8 +206,8 @@ inherit packagegroup
 
 PACKAGES = "${PN}"
 
-# Does not include packages in ROS_SUPERFLORE_GENERATED_BUILDTOOLS or ROS_SUPERFLORE_GENERATED_TESTS (set in
-# conf/ros-distro/include/ROS_DISTRO/generated-ros-distro.inc).
+# Does not include packages in ROS_SUPERFLORE_GENERATED_BUILDTOOLS (with -native removed) or ROS_SUPERFLORE_GENERATED_TESTS. (Both
+# are set in conf/ros-distro/include/ROS_DISTRO/generated-ros-distro.inc).
 RDEPENDS_${PN} = " \
     <LIST-OF-GENERATED-TARGET-RECIPES>
 "
@@ -230,6 +229,8 @@ inherit ros_distro_${ROS_DISTRO}
 
 ROS_SUPERFLORE_GENERATION_SCHEME = "1"
 
+export ROS_VERSION = "1" or "2"
+
 # When superflore was started, in UTC:
 ROS_SUPERFLORE_GENERATION_DATETIME = "<YYYYMMDDHHmmss>"
 
@@ -241,7 +242,7 @@ ROS_SUPERFLORE_GENERATION_SKIP_LIST = " \
 # used for the third version field of DISTRO_VERSION.
 ROS_NUM_CACHE_YAML_COMMITS = "<COUNT>"
 
-# Iterated values of ROS_DISTRO-cache.distribution_file.release_platforms.<LINUX-DISTRO>.<NAME> .
+# Iterated values of ROS_DISTRO-cache.distribution_file.release_platforms.<LINUX-DISTRO>.[ <NAME> ... ] .
 ROS_DISTRO_RELEASE_PLATFORMS = " \
     <LINUX-DISTRO>-<NAME>
 "
@@ -250,7 +251,8 @@ ROS_SUPERFLORE_GENERATED_RECIPES = " \
     <LIST-OF-ALL-GENERATED-RECIPES>
 "
 
-# Packages found in the <buildtool_depend> and <buildtool_export_depend> items, ie, ones for which a -native is built.
+# Packages found in the <buildtool_depend> and <buildtool_export_depend> items, ie, ones for which a -native is built. Does not
+# include those found in the ROS_EXEC_DEPENDS values in recipes of build tools.
 ROS_SUPERFLORE_GENERATED_BUILDTOOLS = " \
     <LIST-OF-NATIVE-PACKAGES>
 "
@@ -259,7 +261,7 @@ ROS_SUPERFLORE_GENERATED_SYSTEM_PACKAGE_DEPENDENCIES = " \
     <LIST-OF-SYSTEM-PACKAGES-DEPENDENCIES>
 "
 
-# Packages found in only the <test_depend> items.
+# Packages found in only the <test_depend> items. Does not include those found only in the ROS_*_DEPENDS of recipes of tests.
 ROS_SUPERFLORE_GENERATED_TESTS = " \
     <LIST-OF-TEST-PACKAGES>
 "
@@ -494,8 +496,6 @@ export LANG ??= "en_US.UTF-8"
 - One must be created for every new ROS_DISTRO.
 
 ``` bitbake
-export ROS_VERSION = "1" or "2"  based on ROS_DISTRO
-
 inherit ${ROS_DISTRO_EDITION}
 ```
 
@@ -551,16 +551,20 @@ IMAGE_INSTALL_append_ros2 = " ros-core"
   `repositories.<COMPONENT>.release.source.version` of repo `repositories.<COMPONENT>.release.source.url`. These will allow the
   latest HEAD of a component to be built before a new version of it is added to `<COMPONENT>-release.git` and
   `<ROS_DISTRO>-cache.yaml` updated.
+- The technique for determining if a package is a build tool misses those packages that appear in the `ROS_EXEC_DEPENDS` of
+  recipes for build tools. Enhance it to find them.
 - Support for test targets (use of `ROS_TEST_DEPENDS`). Add system packages found in the `<test_depend>` to
   `ROS_SUPERFLORE_GENERATED_SYSTEM_PACKAGE_DEPENDENCIES`.
+- The technique for determining if a package is a test misses those packages that appear only in the dependencies of test
+  packages. Enhance it to find them.
 - Support for `nativesdk`.
-- Support for `<conflicts>`, `<replaces>`, and `<group_depend>` items from `packages.xml`.
-- Support for `version_*` attributes from `packages.xml`.
+- Support for `<conflicts>`, `<replaces>`, and `<group_depend>` items in `packages.xml`.
+- Support for `version_*` attributes and general `condition` attributes in `packages.xml`.
 - ~~Create the value for `LAYERDEPENDS_ros-layer` from what's in `rosdep/base.yaml`~~ NO: some of the layer dependencies are
   conditional upon what's enabled in `DISTRO_FEATURES` => add a variable in `generated-ros-distro.inc` that lists them all.
 - Automatically generate `RDEPENDS` for Python dependencies using <https://bitbucket.org/blais/snakefood>, modelling it after how
   automatic dependencies on `.so`-s are currently generated. Once available, have **superflore** remove any system packages from
-  the value sfor `ROS_EXEC_DEPENDS` that it generates.
+  the values for `ROS_EXEC_DEPENDS` that it generates.
 - Support reading from a locally generated `<ROS_DISTRO>-cache.yaml` so that recipes can be generated for the packages in a distro
   prior to a file for it being added to <http://repo.ros2.org/rosdistro_cache/>.
 - Better handling of formatting in `<description>` when generating `DESCRIPTION`, including expanding any XHTML found in it.
@@ -620,8 +624,8 @@ IMAGE_INSTALL_append_ros2 = " ros-core"
 - Upgrade the recipes included in `meta-ros` for the system packages needed for `core-image-ros-roscore` to the versions found in
   Ubuntu 18.04 (exception: `console-bridge` is upgraded to the latest, v0.4.3).
 - Use **superflore** to generate recipes for **crystal** from <http://repo.ros2.org/rosdistro_cache/crystal-cache.yaml.gz>. Use
-  the skip list from **bouncy**, except remove `console_bridge` from it and add `ml-classifiers` (this appears to be a ROS package
-  that's been added by mistake).
+  the skip list from **bouncy**, except remove `console_bridge` from it and add `keystroke` (it requires a version of
+  `python3-setuptools` later than that which was shipped in Ubuntu 18.04).
 - It appears that the values for `ROS_EXPORT_DEPENDS` of `ament_cmake` should actually be in `ROS_BUILDTOOL_EXPORT_DEPENDS`, ie,
   they should have a `-native` suffix and not appear in the `RDEPENDS` list of `packagegroup-ros-world`. Add special case code in
   **superflore** to do this until the maintainer of `ament_cmake` is convinced to change its `packages.xml`.
@@ -697,10 +701,9 @@ IMAGE_INSTALL_append_ros2 = " ros-core"
   the versions that appear in Ubuntu 18.04 .
 - Upgrade the recipes included in `meta-ros` for the system packages needed for `core-image-ros-world` when no `DISTRO_FEATURES`
   are enabled to the versions found in Ubuntu 18.04 .
-- Consider copying recipes from layers that only supply one into `meta-ros`, ie, `meta-sca`, `meta-virtualization`, and
-  `meta-openstack` (leave `meta-clang` as a dependent layer).
+- Copy recipes from layers that only supply one into `meta-ros`, ie, `meta-sca`, `meta-virtualization`, and `meta-openstack`.
 - Conditionalize the packages in `packagegroup-ros-world` that depend on `mesa` to require `opengl` in `DISTRO_FEATURES`. Do this
-  `recipes-ros/packagegroups/packagegroup-ros-world-<ROS_DISTRO>.inc`.
+  in `recipes-ros/packagegroups/packagegroup-ros-world-<ROS_DISTRO>.inc`.
 - Done when `core-image-ros-world` builds successfully for `qemuarm64`.
 - Submit a PR to merge `[thud-superflore-crystal]` branch into `[thud]` of <https://github.com/bmwcarit/meta-ros>.
 - Submit PR-s to add the dependencies found to be missing to the `package.xml` files of the **crystal** versions of upstream ROS
@@ -761,23 +764,44 @@ IMAGE_INSTALL_append_ros2 = " ros-core"
 - Done when `core-image-ros-world` builds successfully for `qemuarm64` with all `DISTRO_FEATURES` enabled.
 - Submit a PR to merge `[warrior-superflore-dashing]` branch into `[warrior]` of <https://github.com/bmwcarit/meta-ros>.
 
-## Issues
+## Issues to Resolve Before Creating First `meta-ros` Pull Request
 
-1. Should there be separate branches in `meta-ros` for each OE-Core release, or should `[master]` attempt to support them all
+1. Should the manually created files contain a copyright notice?
+2. Should there be separate branches in `meta-ros` for each OE-Core release, or should `[master]` attempt to support them all
    (perhaps with manual instructions similar to those
    [here](https://github.com/bmwcarit/meta-ros/blob/master/README.md#dependencies-on-recent-commits) ). One problem with the
    latter approach is that there would have to be recipes for multiple versions of the system packages (so as to match those in
    the version of Ubuntu supported by ROS_DISTRO) and `PERFERRED_VERSION_<PN>`-s added to the older
-   `ros-distro/include/<ROS_DISTRO>/preferred-versions.conf`-s select the correct one.
-2. Are there some packages whose nature is such that it doesn't make sense to build them for a target device, ie, under OE?
-3. Should the manually created files contain a copyright notice?
-4. Is the value of `MAINTAINER` correct?
-5. Is the specified OE distro versioning convention acceptable?
-6. Could fields be added to `package.yaml` to indicate that: 1) a package is meant to run on the machine doing the build, and
-   2) a package is never to be added to an OE image?
-7. Could a field be added to `<ROS_DISTRO>-cache.yaml` to name the release of ROS_DISTRO the file is for?
+   `ros-distro/include/<ROS_DISTRO>/preferred-versions.conf`-s to select the correct one.
+3. Are there some packages whose nature is such that it doesn't make sense to build them with OE, ie, they would never be run on
+   an actual robot.
+4. Is the specified OE distro versioning convention acceptable -- see [here](#confdistroincluderos-commoninc-new).
+5. Is the value of `MAINTAINER` correct?
+
+## Other Issues
+
+1. Could a field be added to `package.yaml` to indicate that the package is never to be added to an OE image?
+2. Could a field be added to `<ROS_DISTRO>-cache.xml` to name the release of ROS_DISTRO the file is for (eg, "Patch 3")?
+3. Should the values of `DISTRO_FEATURES` specify capabilities of robots instead of groups of packages?
 
 ## Change Log
+
+### Revision 20
+- Correct the definition of `<PV>` to what's actually being used.
+- Update the explanation of how most of the `native` packages are identified.
+- Update the commentary describing several of the variables in `conf/ros-distro/include/<ROS_DISTRO>/generated-ros-distro.inc`.
+- **superflore** must handle `<*depends>` attributes of the form `condition="$ROS_VERSION == <N>"` because the entry for
+  `ml_classifiers` in **crystal** now uses it. Drop `ml_classifiers` from the skip list as the lack of `condition` processing by
+  **superflore** is why it appeared to be a ROS package that had been added by mistake.
+- Since **superflore** now needs to know the ROS_VERSION of the ROS_DISTRO it's generating recipes for, have it generate the value
+  for `export ROS_VERSION` in `conf/ros-distro/include/<ROS_DISTRO>/generated-ros-distro.inc` and remove it from
+  `classes/ros_distro_<ROS_DISTRO>.bbclass`.
+- Add `keystroke` to the skip list because it requires a version of `python3-setuptools` later than that which was shipped in
+  Ubuntu 18.04 .
+- Add enhancements to how **supreflore** will classify packages in ROS_SUPERFLORE_GENERATION_SCHEME 2.
+- Split **Issues** up those that must be resolved before creating the first `meta-ros` pull request and those that can be resolved
+  later. Add some new ones.
+- Clean up miscellaneous typos.
 
 ### Revision 19
 - Make `meta-ros` an OE distro layer by adding a `conf/distro` tree. Set the OE `DISTRO` value to the ROS edition, ie,
@@ -785,7 +809,7 @@ IMAGE_INSTALL_append_ros2 = " ros-core"
 - Change the layout and names of ROS_DISTRO-dependent files to be analogous to those for an OE distro, in particular, rename
   the `conf/<ROS_DISTRO>/*.conf` files to `conf/ros-distro/include/<ROS_DISTRO>/*.inc`. Move various settings into new files that
   are a more appropriate place for them to reside.
-- Add `ml-classifiers` to the skip list for **crystal**.
+- Add `ml_classifiers` to the skip list for **crystal**.
 - Generate values for new variables in `conf/ros-distro/include/<ROS_DISTRO>/generated-ros-distro.inc`:
     - Set `ROS_NUM_CACHE_YAML_COMMITS` to the number of commits that will be returned by `git log files/<ROS_DISTRO>-cache.yaml`
       when the generated files are committed.
