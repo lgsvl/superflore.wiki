@@ -1,6 +1,6 @@
 # OpenEmbedded Build Instructions
 
-Revision: 1  Published: 2019-04-17
+Revision: 2  Published: 2019-04-23
 
 **NOTE: This page will eventually be merged into `meta-ros/README.md`.**
 
@@ -69,19 +69,17 @@ These instructions are for building ROS 2 **crystal** using OpenEmbedded **thud*
 - Add this to the bottom of `conf/local.conf`:
 
     ``` bitbake
-    ROS_YOCTO_ARTFACTS = "<YOCTO-ARTIFACTS-DISK>"
+    ROS_YOCTO_ARTIFACTS = "<YOCTO-ARTIFACTS-DISK>"
 
     # BUILDHISTORY_DIR is kept under TOPDIR
 
-    DL_DIR = "${ROS_YOCTO_ARTFACTS}/downloads"
-    SSTATE_DIR = "${ROS_YOCTO_ARTFACTS}/sstate-cache"
-    TMPDIR = "${ROS_YOCTO_ARTFACTS}/BUILD/tmp"
+    DL_DIR = "${ROS_YOCTO_ARTIFACTS}/downloads"
+    SSTATE_DIR = "${ROS_YOCTO_ARTIFACTS}/sstate-cache"
+    TMPDIR = "${ROS_YOCTO_ARTIFACTS}/BUILD/tmp"
 
     MACHINE = "qemuarm64"
 
-    SSTATE_MIRRORS = " \
-        file://.* http://sstate.yoctoproject.org/2.6.1/PATH;downloadfilename=PATH \n \
-    "
+    PARALLEL_MAKE_pn-pcl = "-j <ROUND(<RAM-in-GB>/5)>"
     ```
 
 ## Build `core-image-ros-roscore`
@@ -97,6 +95,12 @@ cd -P build; bitbake core-image-ros-world
 ```
 
 ## Change Log
+
+### Revision 2
+- Drop setting `SSTATE_MIRRORS` because `meta-ros` adds global environment variables that invalidates even the shared state for
+  native pacakges.
+- Specify a `PARALLEL_MAKE_pn-pcl` setting so that building `pcl` doesn't take nearly 3 hours.
+- Fix typos.
 
 ### Revision 1
 - Initial publication.
