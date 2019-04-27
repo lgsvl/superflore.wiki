@@ -1,6 +1,6 @@
 # OpenEmbedded Build Instructions
 
-Revision: 2  Published: 2019-04-23
+Revision: 3  Published: 2019-04-29
 
 **NOTE: This page will eventually be merged into `meta-ros/README.md`.**
 
@@ -12,6 +12,10 @@ These instructions are for building ROS 2 **crystal** using OpenEmbedded **thud*
   and `[1.40]` branches can be updated at any time.
 
     ``` sh
+    # Prerequisites from https://www.yoctoproject.org/docs/2.6.1/mega-manual/mega-manual.html#ubuntu-packages
+    sudo apt-get install gawk wget git-core diffstat unzip texinfo gcc-multilib \
+         build-essential chrpath socat cpio python python3 python3-pip python3-pexpect \
+         xz-utils debianutils iputils-ping
     R=$PWD
     git clone -b 1.40 git://git.openembedded.org/bitbake
     git clone -b thud git://git.openembedded.org/openembedded-core
@@ -32,7 +36,7 @@ These instructions are for building ROS 2 **crystal** using OpenEmbedded **thud*
     ROS_DISTRO = "crystal"
     ```
 
-- Add the dependent layers from `LAYERDEPENDS_ros-layer` to `conf/layer.conf`:
+- Add the dependent layers from `LAYERDEPENDS_ros-layer` to `conf/bblayers.conf`:
 
     ``` sh
     bitbake-layers layerindex-fetch -b thud meta-python    # Satisfies the meta-oe layer dependency
@@ -94,11 +98,31 @@ cd -P build; bitbake core-image-ros-roscore
 cd -P build; bitbake core-image-ros-world
 ```
 
+## Building for Raspberry Pi
+
+- Add the Raspberry Pi meta layer and switch it to the correct branch  (the `-b` flag to `bitbake-layers` is ineffectual):
+
+    ``` sh
+    bitbake-layers layerindex-fetch -b thud meta-raspberrypi
+    cd thud meta-raspberrypi; git checkout thud; cd -
+    ```
+
+- Change the value of `MACHINE` in `conf/local.conf`:
+
+    ``` bitbake
+    MACHINE = "raspberrypi3"
+    ```
+
 ## Change Log
+
+### Revision 3
+- Add a step to install the prerequisites.
+- Add instructions to build for Raspberry Pi.
+- Fix typo.
 
 ### Revision 2
 - Drop setting `SSTATE_MIRRORS` because `meta-ros` adds global environment variables that invalidates even the shared state for
-  native pacakges.
+  native packages.
 - Specify a `PARALLEL_MAKE_pn-pcl` setting so that building `pcl` doesn't take nearly 3 hours.
 - Fix typos.
 
