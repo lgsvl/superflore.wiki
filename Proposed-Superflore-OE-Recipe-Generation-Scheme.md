@@ -1,14 +1,14 @@
 # Proposed **Superflore** OE Recipe Generation Scheme
 
-Revision: 23  Published: 2019-05-02
+Revision: 24  Published: 2019-05-06
 
 ## General
 - It appears that the ros-intrastructure convention is to have the data for all of the releases (ROS calls them "distros")
   available in `[master]` instead of having separate branches for each release/distro. `meta-ros` will follow this convention;
   however, it will follow the OE convention of having different branches for different OE-Core releases.
-- The term _edition_ is used to mean ROS vs ROS 2. _Distribution type_ from [REP 153](http://www.ros.org/reps/rep-0153.html) is
-  not used because its values are `ros1` and `ros2`. The OE `DISTRO` value will be set to the ROS edition, ie, `ros` or `ros2`.
-- The design is intended to be able to generate recipes for ROS distros as well as ROS 2 distros.
+- The design is intended to be able to generate recipes for ROS 1 distros as well as ROS 2 distros.
+- The _distribution type_ from [REP 153](http://www.ros.org/reps/rep-0153.html) will be used for the values of the OE `DISTRO`
+  setting, ie, `ros1` or `ros2`. To be consistent, the existing `recipes-ros` directory is renamed to `recipes-ros1`.
 - **superflore** uses `http://repo.ros2.org/rosdistro_cache/<ROS_DISTRO>-cache.yaml.gz` (or
   `http://repositories.ros.org/rosdistro_cache/<ROS_DISTRO>-cache.yaml.gz`) and the files under `/etc/ros/rosdep/sources.list.d`
   as inputs. Unfortunately, the `<ROS_DISTRO>-cache.yaml.gz` files aren't versioned, so there's no choice but to always use the
@@ -18,9 +18,10 @@ Revision: 23  Published: 2019-05-02
 - Layout:
 
 ``` bitbake
-recipes-{ros,ros2}/<COMPONENT>/
+recipes-{ros1,ros2}/<COMPONENT>/
     <COMPONENT>_common.inc          # Additional metadata and overrides for all packages built from <COMPONENT>.
-    <COMPONENT>-<PV>_common.inc     # Additional metadata and overrides only for version <PV> of all packages built from <COMPONENT>.
+    <COMPONENT>-<PV>_common.inc     # Additional metadata and overrides only for version <PV> of all packages built from
+                                    # <COMPONENT>.
     files/*.patch
     <BPN1>.inc                      # Additional metadata and overrides only for <BPN1>.
     <BPN1>-<PV>.inc                 # Additional metadata and overrides only for version <PV> of <BPN1>.
@@ -35,6 +36,8 @@ generated-recipes-<ROS_DISTRO>/<COMPONENT>/
     <BPN2>_<PV>.bb
     ...
 
+generated-recipes-<ROS_DISTRO>/packagegroups/packagegroup-ros-world.bb
+
 conf/ros-distro/include/<ROS_DISTRO>/generated-ros-distro.inc
 
 files/<ROS_DISTRO>/cache.yaml
@@ -47,8 +50,8 @@ files/<ROS_DISTRO>/superflore-change-summary.txt
   manually created files. This also makes it unnecessary for **superflore** to explicitly track files that are renamed. It can
   simply do `git rm -r generated-recipes-<ROS_DISTRO>` before starting generation and `git add generated-recipes-<ROS_DISTRO>`
   when done.
-- It doesn't appear to be possible to classify the ROS edition a component belongs to from `<ROS_DISTRO>-cache.yaml` => no
-  `generated-recipes-<ROS_DISTRO>-{ros,ros2}`.
+- It doesn't appear to be possible to classify the distribution type a component belongs to from `<ROS_DISTRO>-cache.yaml` => no
+  `generated-recipes-<ROS_DISTRO>-{ros1,ros2}`.
 - `<COMPONENT>` = `<ROS_DISTRO>-cache.repositories.<COMPONENT>.replace('_','-').tolower()`
 - `<PV>` = `<ROS_DISTRO>-cache.repositories.<COMPONENT>.release.version.replace('_','-').tolower()`
 - `<BPN1>`,`<BPN2>`, ... = `<ROS_DISTRO>-cache.repositories.<COMPONENT>.release.packages[].replace('_','-').tolower()`
@@ -58,7 +61,7 @@ files/<ROS_DISTRO>/superflore-change-summary.txt
    included, ie, that they have been named correctly.
 - `_<ROS_DISTRO>` and (the standard OE) `_<DISTRO>` overrides can be used on variables in these files.
 - The generated `.bb` files have a `<PV>` suffix because `meta-ros` needs to support multiple ROS releases/distros, therefore
-  multiple versions of the `*-<PV>*.inc` files will exist under `recipes-{ros,ros2}` (but only those for one version will be
+  multiple versions of the `*-<PV>*.inc` files will exist under `recipes-{ros1,ros2}` (but only those for one version will be
   selected by the single `<BPN>_<PV>.bb` under `generated-recipes-<ROS_DISTRO>`.
 - The `*-<PV>*.inc` files are never removed so that recipes generated from any version downloaded from
   `http://repo.ros2.org/rosdistro_cache/<ROS_DISTRO>-cache.yaml.gz` will continue to work.
@@ -113,8 +116,8 @@ files/<ROS_DISTRO>/superflore-change-summary.txt
   needed when another component uses `<BPN>` in its build => **superflore** must change the `<BPN>`-s of the recipes generated for
   these packages to end with `-rosdev`. (This can't be done in `rosdep/base.yaml` because it's only for system packages.)
 - OE does not allow a package to have the same name as `DISTRO` => **superflore** must append `--distro-renamed` to any packages
-  named `ros` or `ros2`. (This can't be done in `rosdep/base.yaml` because it's only for system packages.)
-- **superflore** must handle `<*depends>` attributes of the form `condition="$ROS_VERSION == <N>"`.
+  named `ros1` or `ros2`. (This can't be done in `rosdep/base.yaml` because it's only for system packages.)
+- **superflore** must handle `<*depends>` `condition` attributes.
 
 ### `generated-recipes-<ROS_DISTRO>/<COMPONENT>/<BPN>_<PV>.bb`
 - Use <https://www.openembedded.org/wiki/Styleguide#Ordering_and_grouping> as guidance for the ordering.
@@ -232,10 +235,10 @@ inherit ros_distro_${ROS_DISTRO}
 
 ROS_SUPERFLORE_GENERATION_SCHEME = "1"
 
-DISTRO = "ros"                                          <- ROS
-export ROS_VERSION = "1"                                <- ROS
-# Can override ROS_PYTHON_VERSION in conf/local.conf    <- ROS
-export ROS_PYTHON_VERSION ??= "2"                       <- ROS
+DISTRO = "ros1"                                         <- ROS 1
+export ROS_VERSION = "1"                                <- ROS 1
+# Can override ROS_PYTHON_VERSION in conf/local.conf    <- ROS 1
+export ROS_PYTHON_VERSION ??= "2"                       <- ROS 1
 
 DISTRO = "ros2"                                         <- ROS 2
 export ROS_VERSION = "2"                                <- ROS 2
@@ -262,8 +265,8 @@ ROS_SUPERFLORE_GENERATED_RECIPES = " \
     <LIST-OF-ALL-GENERATED-RECIPES>
 "
 
-ROS_SUPERFLORE_GENERATED_RECIPES_WITH_VERSIONS = " \
-    <LIST-OF-ALL-GENERATED-RECIPES-WITH-VERSIONS>    # Format each entry as <BPN>-<PV>
+ROS_SUPERFLORE_GENERATED_RECIPE_BASENAMES = " \
+    <LIST-OF-ALL-GENERATED-RECIPE-BASENAMES>        # Leave off the .bb; exclude the underscore and what follows it when sorting.
 "
 
 # Packages found in the <buildtool_depend> and <buildtool_export_depend> items, ie, ones for which a -native is built. Does not
@@ -316,7 +319,7 @@ ROS_SUPERFLORE_GENERATED_RECIPES_FOR_COMPONENTS = " \
   be used along with `newer-system-components.txt` to determine if there will be manual changes needed before the pull request is
   submitted.
 
-## Manually Created Files under `recipes-{ros,ros2}`
+## Manually Created Files under `recipes-{ros1,ros2}`
 
 - The first line of each manually created file is `# Included by recipe generated by superflore` so that they can easily be
   identified.
@@ -385,10 +388,10 @@ require conf/ros-distro/ros-distro.conf
 BBFILES += "${LAYERDIR}/generated-recipes-${ROS_DISTRO}/*/*.bb"
 ```
 
-### `conf/distro/ros.conf` (new)
+### `conf/distro/ros1.conf` (new)
 
 ``` bitbake
-DISTRO_NAME = "Robot Operating System (ROS)"
+DISTRO_NAME = "Robot Operating System 1 (ROS 1)"
 
 require conf/distro/include/ros-common.inc
 ```
@@ -404,7 +407,7 @@ require conf/distro/include/ros-common.inc
 ### `conf/distro/include/ros-common.inc` (new)
 
 ``` bitbake
-# OE DISTRO configuration settings common to ROS and ROS 2.
+# OE DISTRO configuration settings common to ROS 1 and ROS 2.
 
 ROS_DISTRO_VERSION_MAJOR = "${ROS_DISTRO}"
 # Crystal releases have been given patch numbers, but none of the others have them => use the release date (YYYY-MM-DD) for the
@@ -438,7 +441,7 @@ ROS_LAYERDIR := "${LAYERDIR}"
 # List of ROS_DISTRO-s with which this branch [thud] is compatible (based on system packages provided by the OE branch vs Ubuntu
 # releases supported by a particular ROS_DISTRO vs system packages whose recipes are provided by meta-ros).
 # These values are the ROS_DISTRO-s that support Ubuntu 18.04:
-ROS_DISTRO_COMPAT_ros = "melodic"
+ROS_DISTRO_COMPAT_ros1 = "melodic"
 ROS_DISTRO_COMPAT_ros2 = "bouncy crystal"
 
 # Override in bblayers.conf
@@ -513,12 +516,12 @@ ROS_SPN ??= "${ROS_BPN}"
 ROS_SP ??= "${ROS_SPN}-${PV}"
 ```
 
-### `classes/ros.bbclass` (new)
+### `classes/ros1.bbclass` (new)
 
 ``` bitbake
 inherit ros_common
 
-# Place metadata for generated recipes unique to ROS distros here.
+# Place metadata for generated recipes unique to ROS 1 distros here.
 ```
 
 ### `classes/ros2.bbclass` (new)
@@ -534,6 +537,7 @@ export LANG ??= "en_US.UTF-8"
 ```
 
 ### `classes/ros_distro_<ROS_DISTRO>.bbclass` (new)
+
 - One must be created for every new ROS_DISTRO.
 
 ``` bitbake
@@ -550,10 +554,10 @@ ROS_SUPERFLORE_GENERATED = "1"
 # If superflore found this BPN listed as a build tool, extend the recipe to build BPN-native.
 BBCLASSEXTEND_append = "${@bb.utils.contains('ROS_SUPERFLORE_GENERATED_BUILDTOOLS', '${BPN}-native', ' native', '', d)}"
 
-# Returns under which of the recipes-{ros,ros2} trees the metadata for the packages of <component> should be placed.
-# ROS_ONE_COMPONENTS is set in conf/ros-distro/include/ros-one-components.inc.
+# Returns under which of the recipes-{ros1,ros2} trees the metadata for the packages of <component> should be placed.
+# ROS_ONE_COMPONENTS is set in conf/ros-distro/ros-distro.conf .
 def ros_superflore_generated__get_recipes_tree(component, d):
-    return bb.utils.contains('ROS_ONE_COMPONENTS', component, 'recipes-ros', 'recipes-ros2', d)
+    return bb.utils.contains('ROS_ONE_COMPONENTS', component, 'recipes-ros1', 'recipes-ros2', d)
 ```
 
 ### `classes/ros_recipe_now_generated.bbclass` (new)
@@ -575,7 +579,7 @@ PN_append = "${@ros_recipe_now_generated__get_suffix(d)}"
 - Inherit from `ros_distro_${ROS_DISTRO}` and append to `IMAGE_INSTALL`:
 
 ``` bitbake
-IMAGE_INSTALL_append_ros = " roslaunch"
+IMAGE_INSTALL_append_ros1 = " roslaunch"
 IMAGE_INSTALL_append_ros2 = " ros-core"
 ```
 
@@ -629,28 +633,28 @@ IMAGE_INSTALL_append_ros2 = " ros-core"
   for `python3-pyyaml`.
 - Use **superflore** to generate recipes for **bouncy** from <http://repo.ros2.org/rosdistro_cache/bouncy-cache.yaml.gz>.
 - Create a new branch `[morty-superflore-bouncy-beanbirdbot]` from `[devel]` of <https://github.com/lgsvl/meta-ros2>. `git mv`
-  `recipes-{ros,ros2}/<ROS_SUPERFLORE_GENERATED_RECIPES_FOR_COMPONENTS>` and `recipes-ros/packagegroups/packagegroup-ros-world.bb`
-  to `v1-recipes-{ros,ros2}`. Use `bitbake-layers show-recipes --multiple` to ensure that there are no duplicated recipes: it
+  `recipes-{ros1,ros2}/<ROS_SUPERFLORE_GENERATED_RECIPES_FOR_COMPONENTS>` and `recipes-ros/packagegroups/packagegroup-ros-world.bb`
+  to `v1-recipes-{ros1,ros2}`. Use `bitbake-layers show-recipes --multiple` to ensure that there are no duplicated recipes: it
   uncovered that the recipes for these components that appear in `ROS_SUPERFLORE_GENERATED_RECIPES_FOR_COMPONENTS` are in
-  different subdirectories from `recipes-{ros,ros2}/<COMPONENT>`:
+  different subdirectories from `recipes-{ros1,ros2}/<COMPONENT>`:
 
     | COMPONENT         | Subdirectory |
     | ----------------- | ------------ |
-    | angles            | recipes-ros/geometry-angles-utils |
-    | common-interfaces | recipes-ros/{common-msgs,map-msgs,ros-comm-msgs,std-msgs}, recipes-ros2/common-interfaces |
+    | angles            | recipes-ros1/geometry-angles-utils |
+    | common-interfaces | recipes-ros1/{common-msgs,map-msgs,ros-comm-msgs,std-msgs}, recipes-ros2/common-interfaces |
     | demos             | recipes-ros2/ros2-demos |
-    | ecl-core          | recipes-ros/ecl-navigation |
+    | ecl-core          | recipes-ros1/ecl-navigation |
     | launch            | recipes-ros2/ros2-launch |
-    | urdf              | recipes-ros/robot-model |
+    | urdf              | recipes-ros1/robot-model |
 
   Also create a new branch `[morty-superflore-bouncy-beanbirdbot]` from `[devel]` of <https://github.com/lgsvl/meta-ros2-lgsvl>,
   as changes must be made to it to work with the generated recipes. Use these branches when building `webos-image` from `[devel]`
   of <https://github.com/lgsvl/build-ros2-lgsvl> (Beanbird Bot).
 - Drop the `ros2-` prefixes from the packages in `RDEPENDS_${PN}` in `packagegroup-ros2-*.bb` because the recipes that
   **superflore** generates do not have them.
-- Migrate patches, etc. from `v1-recipes-{ros,ros2}` into the appropriate `.inc` file under `recipes-{ros,ros2}`. Create other
+- Migrate patches, etc. from `v1-recipes-{ros1,ros2}` into the appropriate `.inc` file under `recipes-{ros1,ros2}`. Create other
   `.inc` files where necessary, especially for build tools. Only do this for the packages needed for `webos-image`. When
-  everything has been migrated, `git rm -r v1-recipes-{ros,ros2}` and squash this commit into the `git mv` one from above.
+  everything has been migrated, `git rm -r v1-recipes-{ros1,ros2}` and squash this commit into the `git mv` one from above.
 - ~~Create recipes for system packages that do not appear in <https://layers.openembedded.org/layerindex/branch/morty/recipes/>.~~
   NO: There are already recipes for all of the system packages that Beanbird Bot needs (although some of them may reside in
   `meta-ros2-lgsvl`).
@@ -686,42 +690,44 @@ IMAGE_INSTALL_append_ros2 = " ros-core"
   recipes for **melodic** from <http://repo.ros2.org/rosdistro_cache/melodic-cache.yaml.gz>. This will
   allow the next step to operate on all of the manually created recipes that will eventually have generated recipes. Place these
   packages in the skip list for **melodic**:
-    - flatbuffers: It is a fork of https://github.com/google/flatbuffers that's not used by any other ROS package.
-    - octovis: It has dependencies on Qt4 packages and is not used any other ROS package.
-    - qt_metapackages: It has a proprietary license and is not used any other ROS package.
-- `git mv` the subdirectories `recipes-{ros,ros2}/<ROS_SUPERFLORE_GENERATED_RECIPES_FOR_COMPONENTS>` for each of the three
+    - catkin-virtualenv: Requires Python 3; it is not used any other ROS 1 package.
+    - flatbuffers: It is a fork of https://github.com/google/flatbuffers that's not used by any other ROS 1 package.
+    - iirob_filters: It has a dependency on `rosparam_handler` for which there isn't entry in `melodic-cache.yaml` nor `base.yaml`
+      nor `python.yaml` nor `ruby.yaml`; it is not used by any other ROS 1 package.
+    - octovis: It has dependencies on Qt4 packages; it is not used by any other ROS 1 package.
+- `git mv` the subdirectories `recipes-{ros1,ros2}/<ROS_SUPERFLORE_GENERATED_RECIPES_FOR_COMPONENTS>` for each of the three
   ROS_DISTROs, `recipes-ros/packagegroups/packagegroup-ros-world.bb`, and `recipes-ros2/packagegroups/packagegroup-ros2-world.bb`
-  to `v1-recipes-{ros,ros2}`. Use `bitbake-layers show-recipes --multiple` to ensure that there are no duplicated recipes: it
+  to `v1-recipes-{ros1,ros2}`. Use `bitbake-layers show-recipes --multiple` to ensure that there are no duplicated recipes: it
   uncovered that the recipes for these components that appear in `ROS_SUPERFLORE_GENERATED_RECIPES_FOR_COMPONENTS` are in
-  different subdirectories from `recipes-{ros,ros2}/<COMPONENT>`:
+  different subdirectories from `recipes-{ros1,ros2}/<COMPONENT>`:
 
     | COMPONENT         | Subdirectory |
     | ----------------- | ------------ |
-    | angles            | recipes-ros/geometry-angles-utils |
-    | common-interfaces | recipes-ros/{common-msgs,map-msgs,ros-comm-msgs,std-msgs} |
+    | angles            | recipes-ros1/geometry-angles-utils |
+    | common-interfaces | recipes-ros1/{common-msgs,map-msgs,ros-comm-msgs,std-msgs} |
     | demos             | recipes-ros2/ros2-demos |
-    | ecl-core          | recipes-ros/{ecl-core,ecl-navigation} |
-    | message-filters   | recipes-ros/ros-comm/message-filters* (single package) |
+    | ecl-core          | recipes-ros1/{ecl-core,ecl-navigation} |
+    | message-filters   | recipes-ros1/ros-comm/message-filters* (single package) |
     | launch            | recipes-ros2/ros2-launch |
-    | urdf              | recipes-ros/robot-model |
+    | urdf              | recipes-ros1/robot-model |
 
 - If a package that previously had a manually created recipe now has a generated one, add `inherit ros_recipe_now_generated` to
   its manually created recipe. Use `bitbake-layers show-recipes --multiple` to find these packages.
 - Drop the `ros2-` prefixes from the packages in `RDEPENDS_${PN}` in `packagegroup-ros2-*.bb` because the recipes that
   **superflore** generates do not have them.
-- Use the absence of `DISTRO_FEATURES` values to conditionally remove the packages associated with BehaviorTree.CPP v3, Gazebo,
+- Use the absence of `DISTRO_FEATURES` values to conditionally remove the packages associated with Gazebo, Navigation2,
   Mobile Robot Programming Toolkit 2, RealSense, Qt, rqt, and RViz from `packagegroup-ros-world`. Adding the value for
   BehaviorTree.CPP v3 to `DISTRO_FEATURES` removes the Navigation2 packages because they require v2 of BehaviorTree.CPP .
 - Examine the additions to `[devel]` of <https://github.com/lgsvl/meta-ros2> since it was branched from from `[master]` of
   <https://github.com/bmwcarit/meta-ros>, cherry-picking any onto `[thud-superflore-crystal]` that are still needed.
 - Cherry-pick the changes from `[morty-superflore-bouncy-beanbirdbot]` into `[thud-superflore-crystal]`, confirming that they are
   still needed. Update any `<PV>`-specific files for the new version of ROS packages in **crystal**.
-- Migrate patches, etc. from `v1-recipes-{ros,ros2}` into the appropriate `.inc` file under `recipes-{ros,ros2}` for packages
+- Migrate patches, etc. from `v1-recipes-{ros1,ros2}` into the appropriate `.inc` file under `recipes-{ros1,ros2}` for packages
   added to **crystal** since **bouncy**. Create other `.inc` files where necessary, especially for new build tools. Only do this
   for packages needed for `core-image-ros-roscore`.
 - Confirm that all of the builds of the `*-vendor` packages do the right thing.
 - Add what's in `ros2-linux/setup.bash` to the default environment of the OE image. (What's shown in
-  <https://github.com/bmwcarit/meta-ros/blob/master/README.md> is for ROS, not ROS 2. Is the `/etc/hosts` setting shown there
+  <https://github.com/bmwcarit/meta-ros/blob/master/README.md> is for ROS 1, not ROS 2. Is the `/etc/hosts` setting shown there
   needed?)
 - Set `LAYERSERIES_COMPAT_ros-layer` to `thud` as it will be the only OE-Core release with which the **crystal** `meta-ros` will
   be tested.
@@ -748,7 +754,7 @@ IMAGE_INSTALL_append_ros2 = " ros-core"
 
 ### Milestone 3: All non-optional packages on `qemuarm64` (ROS 2 **crystal** and OE-core **thud**)
 - For the remainder of the packages that are in `packagegroup-ros-world` when no `DISTRO_FEATURES` are enabled, create any
-  necessary patches and add them and any other metadata to `<BPN>-<PV>.inc` under `recipes-{ros,ros2}`. Create other `.inc`-s
+  necessary patches and add them and any other metadata to `<BPN>-<PV>.inc` under `recipes-{ros1,1ros2}`. Create other `.inc`-s
   where necessary.
 - Create recipes for the system packages required for `core-image-ros-rosworld` when no `DISTRO_FEATURES` are enabled  that do not
   appear in <https://layers.openembedded.org/layerindex/branch/thud/recipes/>. Add them to the appropriate `recipes-*` tree. Build
@@ -765,8 +771,8 @@ IMAGE_INSTALL_append_ros2 = " ros-core"
 
 ### Milestone 4: All packages on `qemuarm64` (ROS 2 **crystal** and OE-core **thud**)
 - For the remainder of the packages whose recipes are generated by **superflore**, create any necessary patches and add them
-  and any other metadata to `<BPN>-<PV>.inc` under `recipes-{ros,ros2}`. Create other `.inc`-s where necessary. When everything
-  has been migrated, `git rm -r v1-recipes-{ros,ros2}` and squash this commit into the `git mv` one from **Milestone 2** above.
+  and any other metadata to `<BPN>-<PV>.inc` under `recipes-{ros1,ros2}`. Create other `.inc`-s where necessary. When everything
+  has been migrated, `git rm -r v1-recipes-{ros1,ros2}` and squash this commit into the `git mv` one from **Milestone 2** above.
 - Create recipes for the system packages required for `core-image-ros-rosworld` when all of the `DISTRO_FEATURES` are enabled that
   do not appear in <https://layers.openembedded.org/layerindex/branch/thud/recipes/>. Add them to the appropriate `recipes-*`
   tree. Build the versions that appear in Ubuntu 18.04 and `files/<ROS_DISTRO>/newer-system-components.txt`.
@@ -788,7 +794,7 @@ IMAGE_INSTALL_append_ros2 = " ros-core"
 - Create new branch `[thud-superflore-dashing]` from `[thud-superflore-crystal]` of <https://github.com/lgsvl/meta-ros2>.
 - Update any `<PV>`-specific files for the new version of ROS packages in **dashing**.
 - For new packages added since **crystal**, create any necessary patches and add them and any other metadata to `<BPN>-<PV>.inc`
-  under `recipes-{ros,ros2}`. Create other `.inc`, where necessary, especially for new build tools.
+  under `recipes-{ros1,ros2}`. Create other `.inc`, where necessary, especially for new build tools.
 - If a package that previously had a manually created recipe now has a generated one, add `inherit ros_recipe_now_generated` to
   its manually created recipe. Use `bitbake-layers show-recipes --multiple` to find these packages.
 - For existing packages whose versions have changed, determine whether to create copies of the existing `<PV>`-specific `.inc`
@@ -884,8 +890,18 @@ IMAGE_INSTALL_append_ros2 = " ros-core"
 
 ## Change Log
 
+### Revision 24
+- Drop the use of the term _edition_ and switch to using the _distribution type_ as the value for the OE `DISTRO` setting, ie,
+  `ros1` or `ros2`. This eliminates the ambiguity as to whether the term _ROS_ refers to only what's now known as "ROS 1" or to
+  something that's common to both "ROS 1" and "ROS 2". To be consistent, rename the existing `recipes-ros` directory to
+  `recipes-ros1`.
+- Mention `generated-recipes-<ROS_DISTRO>/packagegroups/packagegroup-ros-world.bb` explicitly in the layout.
+- Replace `ROS_SUPERFLORE_GENERATED_RECIPES_WITH_VERSIONS` with `ROS_SUPERFLORE_GENERATED_RECIPE_BASENAMES`.
+- Add `catkin-virtualenv` and `iirob_filters` to the skip list for **melodic**.
+- Fix typos.
+
 ### Revision 23
-- Implement a different scheme for settins `ROS_RECIPES_TREE`: instead of setting it in `<COMPONENT>_common.inc`, place a list of
+- Implement a different scheme for settings `ROS_RECIPES_TREE`: instead of setting it in `<COMPONENT>_common.inc`, place a list of
   all of the ROS components in `ROS_ONE_COMPONENTS` and use the presence of `<COMPONENT>` in that list to select `recipes-ros`.
   Define `ROS_ONE_COMPONENTS` in a new file `conf/ros-distro/include/ros-one-components.inc` (it is not under
   `conf/ros-distro/include/<ROS_DISTRO>` because which tree the metadata for the packages of a component appears is independent of
