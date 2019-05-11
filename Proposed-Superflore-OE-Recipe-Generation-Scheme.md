@@ -1,6 +1,6 @@
 # Proposed **Superflore** OE Recipe Generation Scheme
 
-Revision: 27  Published: 2019-05-09
+Revision: 28  Published: 2019-05-13
 
 ## General
 
@@ -54,6 +54,7 @@ recipes-core/packagegroups/
 conf/ros-distro/include/<ROS_DISTRO>/generated-ros-distro.inc
 
 files/<ROS_DISTRO>/cache.yaml
+files/<ROS_DISTRO>/cache-diffable.yaml
 files/<ROS_DISTRO>/newer-system-components.txt
 files/<ROS_DISTRO>/rosdep-resolve.yaml
 files/<ROS_DISTRO>/superflore-change-summary.txt
@@ -126,6 +127,9 @@ files/<ROS_DISTRO>/superflore-change-summary.txt
 
   `<OE-RECIPE>` should not be a package name. If `<ROS-PKG>` is a Python package that is not prefixed with `python-` or
   `python3-`, then `<OE-RECIPE>` should be prefixed with `${PYTHON_PN}-`. `<OE-RECIPE>` should never have a `-native` suffix.
+  Because these files aren't versioned, do not use a mapping of `<ROS-PKG>` to `[]` to eliminate a dependency that could be needed
+  in a future ROS_DISTRO; instead, map it to `<ROS-PKG>@meta-ros` and add `<BPN>-<PV>.inc` files that removes it from the
+  `ROS_*_DEPENDS` where it appears.
 - ROS package names that are for the target can end with `_native`. This clashes with the OE convention where `<BPN>-native`
   packages run on the build machine => **superflore** must change the `<BPN>`-s of the recipes generated for these packages to end
   with `-rosnative`. (This can't be done in `rosdep/base.yaml` because it's only for system packages.)
@@ -299,6 +303,18 @@ ROS_SUPERFLORE_GENERATED_RECIPES_FOR_COMPONENTS = " \
 - This is copy of the `<ROS_DISTRO>-cache.yaml` file used as input to **superflore**. The comment `# <ROS_DISTRO>/cache.yaml` is
   added as the first line of the file.
 
+### `files/<ROS_DISTRO>/cache-diffable.yaml`
+- This is `files/<ROS_DISTRO>/cache.yaml` filtered to make it easier to discover the differences between versions of the file.
+  Create using:
+
+  ``` sh
+  sed -e 's@{\([^ }][^ }]*\)}@<\1>@g' -e 's@{@{\n@g' -e 's@}@\n}@g' -e 's@, @,\n@g' -e 's@^    @-----\n@' \
+      -e 's@<version>[^<]*</version>@@' -e 's@><@>\n<@g' -e 's@^  @-----\n@' -e 's@^\(source_repo_package_xmls:\)@-----\n\1@' \
+      <ROS_DISTRO>/cache.yaml > <ROS_DISTRO>/cache-diffable.yaml
+  ```
+
+  The `<version>` XML item is removed to prevent confusion; it's the `version` value from the component that's used for `<PV>`.
+
 ### `files/<ROS_DISTRO>/newer-system-components.txt`
 - This is a list of the system components the version of whose packages might be newer than those provided by Ubuntu 18.04 . It is
   created by issuing:
@@ -314,9 +330,9 @@ ROS_SUPERFLORE_GENERATED_RECIPES_FOR_COMPONENTS = " \
   ```
 
 ### `files/<ROS_DISTRO>/rosdep-resolve.yaml`
-- This contains the mappings used by **superflore** to resolve system package names, including the `@<OE-LAYER>` If there was none
-  specified for a name, its value is `null` (and a mapping is to be added). The first line of the file is the comment:
-  `# <ROS_DISTRO>/rosdep-resolve.yaml`.
+- This contains the mappings used by **superflore** to resolve system package dependency names, including the `@<OE-LAYER>` and
+  including ones where the mapping is to `[]`. If there was no mapping specified for a name, its value is `'null'` (and a mapping
+  is to be added). The first line of the file is the comment: `# <ROS_DISTRO>/rosdep-resolve.yaml`.
 
 ### `files/<ROS_DISTRO>/superflore-change-summary.txt`
 - This is created by issuing:
@@ -458,7 +474,9 @@ ROS_DISTRO_COMPAT_ros2-distro = "bouncy crystal"
 
 # Override in bblayers.conf
 ROS_DISTRO ?= "crystal"
-ROS1_COMPONENTS_BASELINE_DISTRO ?= "melodic"
+# For ROS 1 distros, all of its components are of type "ros1".
+ROS1_COMPONENTS_BASELINE_DISTRO_ros1-distro ?= "${ROS_DISTRO}"
+ROS1_COMPONENTS_BASELINE_DISTRO_ros2-distro ?= "melodic"
 
 require conf/ros-distro/include/${ROS1_COMPONENTS_BASELINE_DISTRO}/generated-ros-distro.inc
 # The list of components whose ROS_COMPONENT_TYPE is "ros1". NB. It is assumed that once a component is "ros1", it's always
@@ -677,6 +695,8 @@ include ${PN}-${ROS_DISTRO}.inc
   packages. Enhance it to find them.
 - Support for `nativesdk`.
 - Support for `<conflicts>`and `<replaces>` items in `packages.xml`.
+- Support for `<architecture_independent/>` items in `packages.xml`.
+- Support for `<metapackage/> items in `packages.xml`.
 - Support for `<member_of_group>` and `<group_depend>` items in `packages.xml`. Perhaps this implementation:
     - Introduce "dependency groups" which are the analogue of "package groups" except they have `DEPENDS` instead of `RDEPENDS`.
     - Have **superflore** generate recipes `dependencygroups/dependencygroup-<DEPENDENCY-GROUP-WITH-UNDERSCORES>.bb` whose
@@ -686,6 +706,8 @@ include ${PN}-${ROS_DISTRO}.inc
     - A new package can add itself to a dependency group by creating a
       `dependencygroup-<DEPENDENCY-GROUP-WITH-UNDERSCORES>.bbappend` in its recipe subdirectory.
 - Support for `version_*` attributes in `packages.xml`.
+- Support for `file` attribute of `<license>` in `packages.xml`.
+- Support for `type` attribute of `<url>` in `packages.xml`.
 - ~~Create the value for `LAYERDEPENDS_ros-layer` from what's in `rosdep/base.yaml`~~ NO: some of the layer dependencies are
   conditional upon what's enabled in `DISTRO_FEATURES` => add a variable in `generated-ros-distro.inc` that lists them all.
 - Automatically generate `RDEPENDS` for Python dependencies using <https://bitbucket.org/blais/snakefood>, modelling it after how
@@ -915,6 +937,11 @@ include ${PN}-${ROS_DISTRO}.inc
     - The ones that LG modifies that have an existing copyright notice will have the LG notice immediately after the existing
       notice.
     - The ones that LG modifies without an existing copyright notice will not have one added.
+1. Should the ROS packages be installed under `/opt/ros/<ROS_DISTRO>` or folded into the rest of the OS under `/usr`?
+1. Does `rosdep init; rosdep update` need to be run to use the ROS 1 or ROS 2 runtimes? (For ROS 1,
+   [this](http://wiki.ros.org/action/fullsearch/Installation/Ubuntu#melodic.2BAC8-Installation.2BAC8-Ubuntu.Initialize_rosdep)
+   states "yes". For ROS 2, it's not mentioned [here](https://index.ros.org/doc/ros2/Installation/Linux-Install-Debians/), so that
+   implies  "no".)
 2. Should there be separate branches in `meta-ros` for each OE-Core release, or should `[master]` attempt to support them all
    (perhaps with manual instructions similar to those
    [here](https://github.com/bmwcarit/meta-ros/blob/master/README.md#dependencies-on-recent-commits) ). One problem with the
@@ -925,7 +952,7 @@ include ${PN}-${ROS_DISTRO}.inc
    an actual robot.
 4. Is the specified OE distro versioning convention acceptable -- see [here](#confdistroincluderos-commoninc-new).
 5. Is the value of `MAINTAINER` correct?
-6. **Thud** has later versions than Ubuntu 18.04 of the following packages used by **bouncy** and **crystal**. Do any need to be
+6. **Thud** has later versions than Ubuntu 18.04 of the following packages used by **bouncy** and **crystal**. Must any be
    downgraded?
 
     | Package | Ubuntu 18.04 | Thud |
@@ -957,7 +984,6 @@ include ${PN}-${ROS_DISTRO}.inc
     | poco | 1.8.0 | 1.9.0 |
     | python-pyyaml | 3.12 | 3.13 |
     | python3-lxml | 4.2.1 | 4.2.4 |
-    | python3 | 3.6.5 | 3.5.6 |
     | python3-numpy | 1.13.3 | 1.14.5 |
     | python3-psutil | 5.4.2 | 5.4.6 |
     | python3-pydot | 1.2.3 | 1.4.1 |
@@ -971,19 +997,21 @@ include ${PN}-${ROS_DISTRO}.inc
     | udev | 237 | (eudev) 3.2.7 [if not using systemd] |
     | yaml-cpp | 0.5.2 | 0.6.2 (meta-ros) |
 
-6. **Thud** has a earlier versions than Ubuntu 18.04 of the following packages used by **bouncy** and **crystal** that are likely
-   to be difficult to upgrade. Do any need to be upgraded?
+6. **Thud** has earlier versions than Ubuntu 18.04 of the following packages used by **bouncy** and **crystal** that are likely
+   to be difficult to upgrade. Must any be upgraded?
 
     | Package | Ubuntu 18.04 | Thud |
     | ------- | ------------ | ---- |
     | linux-raspberrypi | 4.15.x | 4.14.x |
     | mesa | 18.2.8 | 18.1.9 |
+    | python3 | 3.6.7 | 3.5.6 |
 
 7. Should the recipes for the components found in `files/<ROS_DISTRO>/newer-system-components.txt` be moved to a separate
    `recipes-ros-intrastructure` or, better, `recipes-extra` tree?
 8. Since all OE metadata is MIT-licensed, should change the "Distributed under the terms of the BSD license" generated line be
    changed to say "MIT"? Or, perhaps, drop the line entirely?
 9. How should OE `PR` be handled?
+10. Are the `package.xml` files needed at runtime?
 
 ## Other Issues
 
@@ -992,14 +1020,27 @@ include ${PN}-${ROS_DISTRO}.inc
 3. Should the values of `DISTRO_FEATURES` specify capabilities of robots instead of groups of packages?
 4. Should `packagegroup-ros2-world` be dropped?
 5. Should the lint and test packages be removed from `ros-core`?
+6. Add `python3-argcomplete` for command completions (see <https://index.ros.org/doc/ros2/Installation/Linux-Install-Debians/>)?
 
 ## Change Log
+
+### Revision 28
+- Clarify that mapping `<ROS-PKG>` to `[]` to eliminate a system package dependency that could be needed in a future ROS_DISTRO
+  should not be done.
+- Generate a new file `files/<ROS_DISTRO>/cache-diffable.yaml`, which is `files/<ROS_DISTRO>/cache.yaml` filtered to make it
+  easier to discover the differences between versions of the file.
+- Clarify that `files/<ROS_DISTRO>/rosdep-resolve.yaml` is to contain entries where the mapping is to `[]`.
+- For ROS 1 distros, change `ROS1_COMPONENTS_BASELINE_DISTRO` to be itself.
+- Add more attributes found in `package.xml` to those to be handled by ROS_SUPERFLORE_GENERATION_SCHEME 2.
+- Add more items to **Issues**.
+- Ubuntu 18.04 has a later version of `python3` than **thud**; move its entry to the correct table.
+- Fix typos.
 
 ### Revision 27
 - Move `recipes-{ros1,ros2}/packagegroups/*` to `recipes-core/packagegroups/`. Now there are no longer any recipes under
   `recipes-{ros1,ros2}` => rename them to `includes-{ros1,ros2}`. Make corresponding changes to variable and function names.
 - Since everything under `includes-{ros1,ros2}` is included by a generated recipe, drop adding the comment stating so to the
-  files
+  files.
 - Split up `ros_common.bbclass` into common metadata for all ROS distro types (`ros_distro.bbclass`) and common metadata for all
   ROS component types (`ros_component.bbclass`). Rename `ros_common__get_component_type()` to `ros_distro__get_component_type()`
   and have each ROS distro type provide its own implementation.
@@ -1013,7 +1054,7 @@ include ${PN}-${ROS_DISTRO}.inc
 - Add several more packages to the table of system packages provided by **thud** that might need to be downgraded to the versions
   provided by Ubuntu 18.04 .
 - Add a new table of system packages provided by **thud** that might need to be upgraded to the versions provided by Ubuntu 18.04
-  but are likely be difficult to do so.
+  but are likely to be difficult to do so.
 - Add a new issues concerning OE `PR`.
 
 ### Revision 26
